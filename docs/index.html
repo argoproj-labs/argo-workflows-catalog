@@ -447,6 +447,112 @@ spec:
 </div>
 </div><div class="col-sm-4">
 <div class="shadow p-3 mb-5 bg-white rounded">
+    <h4><i class='fa fa-sitemap'></i> giky-catalog-review</h4>
+    <p class="text-muted">By <a href="https://github.com/shisan12323">@shisan12323</a> <span class="badge badge-light">>= 4.1.0</span></p>
+    <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Read one model's published base price rows from a saved Giky API catalog in a ConfigMap. See https://gikyapi.com/.</p>
+	<p><span class="badge badge-secondary m-1"> catalog</span><span class="badge badge-secondary m-1">reporting</span></p>
+    <div><button type="button" class="btn btn-light" data-toggle="modal" data-target="#giky-catalog-reviewModal">Get <i class="fa fa-angle-right"></i></button></div>
+<div class="modal" id="giky-catalog-reviewModal" tabindex="-1" aria-labelledby="giky-catalog-reviewLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="giky-catalog-reviewLabel"><i class='fa fa-sitemap'></i> giky-catalog-review</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">Read one model's published base price rows from a saved Giky API catalog in a ConfigMap. See https://gikyapi.com/.</div>
+      <div class="modal-body"><pre><code>kubectl apply -f https://raw.githubusercontent.com/argoproj-labs/argo-workflows-catalog/master/templates/giky-catalog-review/manifests.yaml</code></pre></div>
+      <div class="modal-body"><pre><code>apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: giky-catalog-review
+  annotations:
+    workflows.argoproj.io/description: Read one model's published base price rows from a saved Giky API catalog in a ConfigMap. See https://gikyapi.com/.
+    workflows.argoproj.io/maintainer: '@shisan12323'
+    workflows.argoproj.io/tags: reporting, catalog
+    workflows.argoproj.io/version: '>= 4.1.0'
+spec:
+  entrypoint: catalog-review
+  arguments:
+    parameters:
+      - name: snapshot-configmap
+        value: giky-public-snapshot
+      - name: model-slug
+      - name: resolution
+        value: ''
+      - name: inline-catalog
+        value: ''
+  templates:
+    - name: catalog-review
+      volumes:
+        - name: catalog
+          configMap:
+            name: '{{workflow.parameters.snapshot-configmap}}'
+            optional: true
+            items:
+              - key: catalog.json
+                path: catalog.json
+      script:
+        image: python:3.13-slim-bookworm
+        command: [python3]
+        env:
+          - name: MODEL_SLUG
+            value: '{{workflow.parameters.model-slug}}'
+          - name: RESOLUTION
+            value: '{{workflow.parameters.resolution}}'
+          - name: INLINE_CATALOG
+            value: '{{workflow.parameters.inline-catalog}}'
+        volumeMounts:
+          - name: catalog
+            mountPath: /catalog
+            readOnly: true
+        source: |
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          slug = os.environ["MODEL_SLUG"]
+          resolution = os.environ["RESOLUTION"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,128}", slug):
+              raise SystemExit("Supply a valid model slug.")
+          try:
+              catalog = json.loads(os.environ["INLINE_CATALOG"] or Path("/catalog/catalog.json").read_bytes())
+          except (OSError, ValueError):
+              raise SystemExit("Supply valid JSON through the catalog ConfigMap or inline-catalog.") from None
+          if not isinstance(catalog, dict) or catalog.get("currency") != "USD" or not isinstance(catalog.get("models"), list):
+              raise SystemExit("Expected a USD catalog with a models array.")
+          matches = [m for m in catalog["models"] if isinstance(m, dict) and m.get("slug") == slug]
+          if len(matches) != 1 or not isinstance(matches[0].get("prices"), list):
+              raise SystemExit("Expected one matching model with a price list.")
+          chosen = matches[0]
+          price_rows = []
+          for row in chosen["prices"]:
+              if not isinstance(row, dict):
+                  raise SystemExit("The model has an invalid price row.")
+              if resolution and row.get("resolution") != resolution:
+                  continue
+              amount = row.get("amount")
+              if not isinstance(amount, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", amount):
+                  raise SystemExit("A selected price is missing a base decimal amount.")
+              price_rows.append({key: row[key] for key in (
+                  "amount", "unit", "operation", "resolution", "duration", "when", "inputImageFee",
+              ) if key in row})
+          output = json.dumps({
+              "model_slug": slug, "currency": "USD",
+              "generation_available": chosen.get("generationAvailable"), "rates": price_rows,
+          }, ensure_ascii=False, separators=(",", ":"))
+          if len(output.encode()) > 65536:
+              raise SystemExit("Review output exceeds 64 KiB; add a resolution filter.")
+          print(output)
+</code></pre></div>
+    </div>
+  </div>
+</div>
+</div>
+</div><div class="col-sm-4">
+<div class="shadow p-3 mb-5 bg-white rounded">
     <h4><i class='fa fa-sitemap'></i> go-build</h4>
     <p class="text-muted">By <a href="https://github.com/alexec">@alexec</a> <span class="badge badge-light">>= 2.9.0</span></p>
     <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Checkout out from Git, build and test a Golang application.</p>

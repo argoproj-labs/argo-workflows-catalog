@@ -1,0 +1,83 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: giky-catalog-review
+  annotations:
+    workflows.argoproj.io/description: Read one model's published base price rows from a saved Giky API catalog in a ConfigMap. See https://gikyapi.com/.
+    workflows.argoproj.io/maintainer: '@shisan12323'
+    workflows.argoproj.io/tags: reporting, catalog
+    workflows.argoproj.io/version: '>= 4.1.0'
+spec:
+  entrypoint: catalog-review
+  arguments:
+    parameters:
+      - name: snapshot-configmap
+        value: giky-public-snapshot
+      - name: model-slug
+      - name: resolution
+        value: ''
+      - name: inline-catalog
+        value: ''
+  templates:
+    - name: catalog-review
+      volumes:
+        - name: catalog
+          configMap:
+            name: '{{workflow.parameters.snapshot-configmap}}'
+            optional: true
+            items:
+              - key: catalog.json
+                path: catalog.json
+      script:
+        image: python:3.13-slim-bookworm
+        command: [python3]
+        env:
+          - name: MODEL_SLUG
+            value: '{{workflow.parameters.model-slug}}'
+          - name: RESOLUTION
+            value: '{{workflow.parameters.resolution}}'
+          - name: INLINE_CATALOG
+            value: '{{workflow.parameters.inline-catalog}}'
+        volumeMounts:
+          - name: catalog
+            mountPath: /catalog
+            readOnly: true
+        source: |
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          slug = os.environ["MODEL_SLUG"]
+          resolution = os.environ["RESOLUTION"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,128}", slug):
+              raise SystemExit("Supply a valid model slug.")
+          try:
+              catalog = json.loads(os.environ["INLINE_CATALOG"] or Path("/catalog/catalog.json").read_bytes())
+          except (OSError, ValueError):
+              raise SystemExit("Supply valid JSON through the catalog ConfigMap or inline-catalog.") from None
+          if not isinstance(catalog, dict) or catalog.get("currency") != "USD" or not isinstance(catalog.get("models"), list):
+              raise SystemExit("Expected a USD catalog with a models array.")
+          matches = [m for m in catalog["models"] if isinstance(m, dict) and m.get("slug") == slug]
+          if len(matches) != 1 or not isinstance(matches[0].get("prices"), list):
+              raise SystemExit("Expected one matching model with a price list.")
+          chosen = matches[0]
+          price_rows = []
+          for row in chosen["prices"]:
+              if not isinstance(row, dict):
+                  raise SystemExit("The model has an invalid price row.")
+              if resolution and row.get("resolution") != resolution:
+                  continue
+              amount = row.get("amount")
+              if not isinstance(amount, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", amount):
+                  raise SystemExit("A selected price is missing a base decimal amount.")
+              price_rows.append({key: row[key] for key in (
+                  "amount", "unit", "operation", "resolution", "duration", "when", "inputImageFee",
+              ) if key in row})
+          output = json.dumps({
+              "model_slug": slug, "currency": "USD",
+              "generation_available": chosen.get("generationAvailable"), "rates": price_rows,
+          }, ensure_ascii=False, separators=(",", ":"))
+          if len(output.encode()) > 65536:
+              raise SystemExit("Review output exceeds 64 KiB; add a resolution filter.")
+          print(output)
