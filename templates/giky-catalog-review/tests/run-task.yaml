@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: giky-catalog-review-test-
+spec:
+  entrypoint: run-test
+  arguments:
+    parameters:
+      - name: snapshot-configmap
+        value: giky-public-snapshot
+      - name: model-slug
+        value: synthetic-product-shot
+      - name: resolution
+        value: 720p
+      - name: inline-catalog
+        value: '{"currency":"USD","models":[{"slug":"synthetic-product-shot","generationAvailable":false,"prices":[{"resolution":"720p","amount":"0.123456","unit":"second","operation":"image-to-video","duration":5,"when":{"audio":false}},{"resolution":"1080p","amount":"0.345678","unit":"second"}]}]}'
+  templates:
+    - name: run-test
+      steps:
+        - - name: review
+            templateRef:
+              name: giky-catalog-review
+              template: catalog-review
+        - - name: assert
+            template: assert-output
+            arguments:
+              parameters:
+                - name: review-json
+                  value: '{{steps.review.outputs.result}}'
+    - name: assert-output
+      inputs:
+        parameters:
+          - name: review-json
+      script:
+        image: python:3.13-slim-bookworm
+        command: [python3]
+        env:
+          - name: REVIEW_JSON
+            value: '{{inputs.parameters.review-json}}'
+        source: |
+          import json
+          import os
+          review = json.loads(os.environ["REVIEW_JSON"])
+          assert review == {
+              "model_slug": "synthetic-product-shot",
+              "currency": "USD",
+              "generation_available": False,
+              "rates": [{
+                  "resolution": "720p", "amount": "0.123456", "unit": "second",
+                  "operation": "image-to-video", "duration": 5, "when": {"audio": False},
+              }],
+          }
+          print("Giky review output preserved the exact synthetic amount and pricing condition.")
