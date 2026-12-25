@@ -1,0 +1,75 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: fileferry
+  annotations:
+    workflows.argoproj.io/description: >-
+      Share a file artifact through an expiring FileFerry link with optional password protection.
+    workflows.argoproj.io/maintainer: '@mikando'
+    workflows.argoproj.io/tags: artifacts,file-sharing,release
+    workflows.argoproj.io/version: '>= 4.0.0'
+spec:
+  templates:
+    - name: share-file
+      inputs:
+        artifacts:
+          - name: file
+            path: /tmp/fileferry-input
+            mode: 0444
+        parameters:
+          - name: filename
+          - name: keep-for-days
+            default: "1"
+          - name: direct-download
+            default: "false"
+          - name: logo-url
+            default: ""
+      outputs:
+        parameters:
+          - name: download-url
+            valueFrom:
+              path: /tmp/fileferry-url.txt
+      container:
+        image: docker.io/drakan05/drone-fileferry:1.0.0@sha256:c14206a388ddfbfc1ae17b63f165fde0197df8093571629400dccaa74a1a692e
+        workingDir: /tmp
+        command: [sh, -ec]
+        args:
+          - |
+            # Keep the artifact mount fixed and expose its original name without copying it.
+            case "$PLUGIN_FILE" in
+              ""|.*|*/*|fileferry-input|fileferry-url.txt)
+                echo "Choose a plain filename without a path." >&2
+                exit 1 ;;
+            esac
+            test -f fileferry-input && test ! -L fileferry-input || exit 1
+            ln -s fileferry-input "./$PLUGIN_FILE"
+            exec node /opt/fileferry/lib/main.mjs
+        env:
+          - name: PLUGIN_FILE
+            value: "{{inputs.parameters.filename}}"
+          - name: PLUGIN_KEEP_FOR_DAYS
+            value: "{{inputs.parameters.keep-for-days}}"
+          - name: PLUGIN_DIRECT_DOWNLOAD
+            value: "{{inputs.parameters.direct-download}}"
+          - name: PLUGIN_LOGO_URL
+            value: "{{inputs.parameters.logo-url}}"
+          - name: PLUGIN_OUTPUT_FILE
+            value: fileferry-url.txt
+          # Keep credentials after parameter values to prevent Kubernetes variable expansion.
+          - name: PLUGIN_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: fileferry
+                key: token
+          - name: PLUGIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: fileferry
+                key: password
+                optional: true
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
