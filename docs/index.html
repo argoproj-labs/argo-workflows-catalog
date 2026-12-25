@@ -447,6 +447,104 @@ spec:
 </div>
 </div><div class="col-sm-4">
 <div class="shadow p-3 mb-5 bg-white rounded">
+    <h4><i class='fa fa-sitemap'></i> fileferry</h4>
+    <p class="text-muted">By <a href="https://github.com/mikando">@mikando</a> <span class="badge badge-light">>= 4.0.0</span></p>
+    <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Share a file artifact through an expiring FileFerry link with optional password protection.</p>
+	<p><span class="badge badge-secondary m-1">artifacts</span><span class="badge badge-secondary m-1">file-sharing</span><span class="badge badge-secondary m-1">release</span></p>
+    <div><button type="button" class="btn btn-light" data-toggle="modal" data-target="#fileferryModal">Get <i class="fa fa-angle-right"></i></button></div>
+<div class="modal" id="fileferryModal" tabindex="-1" aria-labelledby="fileferryLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="fileferryLabel"><i class='fa fa-sitemap'></i> fileferry</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">Share a file artifact through an expiring FileFerry link with optional password protection.</div>
+      <div class="modal-body"><pre><code>kubectl apply -f https://raw.githubusercontent.com/argoproj-labs/argo-workflows-catalog/master/templates/fileferry/manifests.yaml</code></pre></div>
+      <div class="modal-body"><pre><code>apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: fileferry
+  annotations:
+    workflows.argoproj.io/description: >-
+      Share a file artifact through an expiring FileFerry link with optional password protection.
+    workflows.argoproj.io/maintainer: '@mikando'
+    workflows.argoproj.io/tags: artifacts,file-sharing,release
+    workflows.argoproj.io/version: '>= 4.0.0'
+spec:
+  templates:
+    - name: share-file
+      inputs:
+        artifacts:
+          - name: file
+            path: /tmp/fileferry-input
+            mode: 0444
+        parameters:
+          - name: filename
+          - name: keep-for-days
+            default: "1"
+          - name: direct-download
+            default: "false"
+          - name: logo-url
+            default: ""
+      outputs:
+        parameters:
+          - name: download-url
+            valueFrom:
+              path: /tmp/fileferry-url.txt
+      container:
+        image: docker.io/drakan05/drone-fileferry:1.0.0@sha256:c14206a388ddfbfc1ae17b63f165fde0197df8093571629400dccaa74a1a692e
+        workingDir: /tmp
+        command: [sh, -ec]
+        args:
+          - |
+            # Keep the artifact mount fixed and expose its original name without copying it.
+            case "$PLUGIN_FILE" in
+              ""|.*|*/*|fileferry-input|fileferry-url.txt)
+                echo "Choose a plain filename without a path." >&2
+                exit 1 ;;
+            esac
+            test -f fileferry-input && test ! -L fileferry-input || exit 1
+            ln -s fileferry-input "./$PLUGIN_FILE"
+            exec node /opt/fileferry/lib/main.mjs
+        env:
+          - name: PLUGIN_FILE
+            value: "{{inputs.parameters.filename}}"
+          - name: PLUGIN_KEEP_FOR_DAYS
+            value: "{{inputs.parameters.keep-for-days}}"
+          - name: PLUGIN_DIRECT_DOWNLOAD
+            value: "{{inputs.parameters.direct-download}}"
+          - name: PLUGIN_LOGO_URL
+            value: "{{inputs.parameters.logo-url}}"
+          - name: PLUGIN_OUTPUT_FILE
+            value: fileferry-url.txt
+          # Keep credentials after parameter values to prevent Kubernetes variable expansion.
+          - name: PLUGIN_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: fileferry
+                key: token
+          - name: PLUGIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: fileferry
+                key: password
+                optional: true
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+</code></pre></div>
+    </div>
+  </div>
+</div>
+</div>
+</div><div class="col-sm-4">
+<div class="shadow p-3 mb-5 bg-white rounded">
     <h4><i class='fa fa-sitemap'></i> go-build</h4>
     <p class="text-muted">By <a href="https://github.com/alexec">@alexec</a> <span class="badge badge-light">>= 2.9.0</span></p>
     <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Checkout out from Git, build and test a Golang application.</p>
